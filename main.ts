@@ -437,7 +437,7 @@ class MermaidGanttSettingTab extends PluginSettingTab {
         containerEl.empty();
 
         new Setting(containerEl)
-            .setName("Export settings")
+            .setName("Export options")
             .setHeading();
 
         new Setting(containerEl)
