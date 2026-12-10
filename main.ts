@@ -22,7 +22,7 @@ const DEFAULT_SETTINGS: PluginSettings = {
 
 export default class MermaidGantt2PDF extends Plugin {
     settings: PluginSettings = DEFAULT_SETTINGS;
-    private exportTimer: ReturnType<typeof setTimeout> | undefined;
+    private exportTimer: number | undefined;
     private exporting = false;
     private lastSvg = "";
 
@@ -50,7 +50,7 @@ export default class MermaidGantt2PDF extends Plugin {
 
                 if (
                     file.path === this.settings.ganttFilePath ||
-                    file.path.startsWith(folder ? `${folder}/` : "")
+                    (folder !== "" && file.path.startsWith(`${folder}/`))
                 ) {
                     this.scheduleExport();
                 }
@@ -61,8 +61,8 @@ export default class MermaidGantt2PDF extends Plugin {
     }
 
     onunload() {
-        if (this.exportTimer) {
-            clearTimeout(this.exportTimer);
+        if (this.exportTimer !== undefined) {
+            window.clearTimeout(this.exportTimer);
         }
     }
 
@@ -79,11 +79,11 @@ export default class MermaidGantt2PDF extends Plugin {
     }
 
     private scheduleExport() {
-        if (this.exportTimer) {
-            clearTimeout(this.exportTimer);
+        if (this.exportTimer !== undefined) {
+            window.clearTimeout(this.exportTimer);
         }
 
-        this.exportTimer = setTimeout(() => {
+        this.exportTimer = window.setTimeout(() => {
             void this.exportChart();
         }, 4000);
     }
@@ -117,7 +117,9 @@ export default class MermaidGantt2PDF extends Plugin {
                 return svg;
             }
 
-            await new Promise(resolve => setTimeout(resolve, 1000));
+            await new Promise<void>(resolve => {
+                window.setTimeout(resolve, 1000);
+            });
         }
 
         return null;
@@ -153,10 +155,11 @@ export default class MermaidGantt2PDF extends Plugin {
             });
 
             const scale = Math.min(3, 10000 / width, 10000 / height);
-            const canvas = document.createElement("canvas");
+            const canvas = document.body.createEl("canvas");
 
             canvas.width = Math.ceil(width * scale);
             canvas.height = Math.ceil(height * scale);
+            canvas.remove();
 
             const context = canvas.getContext("2d");
 
@@ -248,7 +251,7 @@ export default class MermaidGantt2PDF extends Plugin {
             this.lastSvg = svgMarkup;
 
             new Notice(`Gantt PDF exported to ${this.settings.outputPdfPath}`);
-        } catch (error) {
+        } catch (error: unknown) {
             const message = error instanceof Error
                 ? error.message
                 : String(error);
@@ -269,18 +272,61 @@ class MermaidGanttSettingTab extends PluginSettingTab {
         this.plugin = plugin;
     }
 
+    getSettingDefinitions() {
+        return [
+            {
+                name: "Gantt chart location",
+                desc: "Path to the Markdown note containing your DataviewJS Gantt chart.",
+                render: (setting: Setting) => {
+                    setting.addText(text => {
+                        text
+                            .setPlaceholder(DEFAULT_SETTINGS.ganttFilePath)
+                            .setValue(this.plugin.settings.ganttFilePath)
+                            .onChange(async value => {
+                                this.plugin.settings.ganttFilePath = value
+                                    .trim()
+                                    .replace(/\\/g, "/")
+                                    .replace(/^\/+/, "");
+
+                                await this.plugin.saveSettings();
+                            });
+                    });
+                }
+            },
+            {
+                name: "PDF output location",
+                desc: "Path where the generated PDF will be saved.",
+                render: (setting: Setting) => {
+                    setting.addText(text => {
+                        text
+                            .setPlaceholder(DEFAULT_SETTINGS.outputPdfPath)
+                            .setValue(this.plugin.settings.outputPdfPath)
+                            .onChange(async value => {
+                                this.plugin.settings.outputPdfPath = value
+                                    .trim()
+                                    .replace(/\\/g, "/")
+                                    .replace(/^\/+/, "");
+
+                                await this.plugin.saveSettings();
+                            });
+                    });
+                }
+            }
+        ];
+    }
+
     display() {
         const { containerEl } = this;
 
         containerEl.empty();
 
-        containerEl.createEl("h2", {
-            text: "MermaidGantt2PDF"
-        });
+        new Setting(containerEl)
+            .setName("MermaidGantt2PDF")
+            .setHeading();
 
         new Setting(containerEl)
             .setName("Gantt chart location")
-            .setDesc("Path to the Markdown note containing your DataviewJS Gantt chart.")
+            .setDesc("Path to the Markdown file containing your DataviewJS Gantt chart.")
             .addText(text => {
                 text
                     .setPlaceholder(DEFAULT_SETTINGS.ganttFilePath)
