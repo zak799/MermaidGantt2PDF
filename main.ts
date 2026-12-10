@@ -1,0 +1,315 @@
+
+import {
+    App,
+    MarkdownView,
+    Notice,
+    Plugin,
+    PluginSettingTab,
+    Setting,
+    TFile
+} from "obsidian";
+import { jsPDF } from "jspdf";
+
+interface PluginSettings {
+    ganttFilePath: string;
+    outputPdfPath: string;
+}
+
+const DEFAULT_SETTINGS: PluginSettings = {
+    ganttFilePath: "Planning/1 Year/GANTT v1.md",
+    outputPdfPath: "Planning/1 Year/GANTT.pdf"
+};
+
+export default class MermaidGantt2PDF extends Plugin {
+    settings: PluginSettings = DEFAULT_SETTINGS;
+    private exportTimer: ReturnType<typeof setTimeout> | undefined;
+    private exporting = false;
+    private lastSvg = "";
+
+    async onload() {
+        this.settings = {
+            ...DEFAULT_SETTINGS,
+            ...await this.loadData()
+        };
+
+        this.addSettingTab(new MermaidGanttSettingTab(this.app, this));
+
+        this.addCommand({
+            id: "export-mermaid-gantt-pdf",
+            name: "Export Mermaid Gantt to PDF",
+            callback: () => this.exportChart()
+        });
+
+        this.registerEvent(
+            this.app.vault.on("modify", file => {
+                if (!(file instanceof TFile) || file.extension !== "md") {
+                    return;
+                }
+
+                const folder = this.sourceFolder();
+
+                if (
+                    file.path === this.settings.ganttFilePath ||
+                    file.path.startsWith(folder ? `${folder}/` : "")
+                ) {
+                    this.scheduleExport();
+                }
+            })
+        );
+
+        this.scheduleExport();
+    }
+
+    onunload() {
+        if (this.exportTimer) {
+            clearTimeout(this.exportTimer);
+        }
+    }
+
+    async saveSettings() {
+        await this.saveData(this.settings);
+        this.lastSvg = "";
+        this.scheduleExport();
+    }
+
+    private sourceFolder(): string {
+        const parts = this.settings.ganttFilePath.split("/");
+        parts.pop();
+        return parts.join("/");
+    }
+
+    private scheduleExport() {
+        if (this.exportTimer) {
+            clearTimeout(this.exportTimer);
+        }
+
+        this.exportTimer = setTimeout(() => {
+            void this.exportChart();
+        }, 4000);
+    }
+
+    private getRenderedSvg(): SVGSVGElement | null {
+        const leaves = this.app.workspace.getLeavesOfType("markdown");
+
+        for (const leaf of leaves) {
+            const view = leaf.view;
+
+            if (!(view instanceof MarkdownView)) continue;
+            if (view.file?.path !== this.settings.ganttFilePath) continue;
+
+            const svg = view.contentEl.querySelector(
+                ".block-language-dataviewjs .mermaid svg"
+            );
+
+            if (svg instanceof SVGSVGElement) {
+                return svg;
+            }
+        }
+
+        return null;
+    }
+
+    private async waitForSvg(): Promise<SVGSVGElement | null> {
+        for (let attempt = 0; attempt < 30; attempt++) {
+            const svg = this.getRenderedSvg();
+
+            if (svg && svg.querySelector("*")) {
+                return svg;
+            }
+
+            await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+
+        return null;
+    }
+
+    private async svgToPng(
+        svg: SVGSVGElement,
+        width: number,
+        height: number
+    ): Promise<string> {
+        const copy = svg.cloneNode(true) as SVGSVGElement;
+
+        copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+        copy.setAttribute("width", String(width));
+        copy.setAttribute("height", String(height));
+
+        const blob = new Blob(
+            [new XMLSerializer().serializeToString(copy)],
+            { type: "image/svg+xml;charset=utf-8" }
+        );
+
+        const url = URL.createObjectURL(blob);
+
+        try {
+            const image = new Image();
+
+            await new Promise<void>((resolve, reject) => {
+                image.onload = () => resolve();
+                image.onerror = () => reject(
+                    new Error("Unable to render the Gantt chart.")
+                );
+                image.src = url;
+            });
+
+            const scale = Math.min(3, 10000 / width, 10000 / height);
+            const canvas = document.createElement("canvas");
+
+            canvas.width = Math.ceil(width * scale);
+            canvas.height = Math.ceil(height * scale);
+
+            const context = canvas.getContext("2d");
+
+            if (!context) {
+                throw new Error("Unable to create the PDF image.");
+            }
+
+            context.fillStyle = "#ffffff";
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+            return canvas.toDataURL("image/png");
+        } finally {
+            URL.revokeObjectURL(url);
+        }
+    }
+
+    private async createOutputFolder() {
+        const parts = this.settings.outputPdfPath.split("/");
+        parts.pop();
+
+        let currentPath = "";
+
+        for (const part of parts) {
+            currentPath = currentPath ? `${currentPath}/${part}` : part;
+
+            if (!this.app.vault.getAbstractFileByPath(currentPath)) {
+                await this.app.vault.createFolder(currentPath);
+            }
+        }
+    }
+
+    private async exportChart() {
+        if (this.exporting) return;
+
+        this.exporting = true;
+
+        try {
+            const svg = await this.waitForSvg();
+
+            if (!svg) {
+                new Notice("Gantt chart not found. Open the configured chart in Reading view.");
+                return;
+            }
+
+            const svgMarkup = svg.outerHTML;
+
+            if (svgMarkup === this.lastSvg) {
+                return;
+            }
+
+            const viewBox = svg.getAttribute("viewBox");
+
+            if (!viewBox) {
+                throw new Error("The Gantt SVG has no viewBox.");
+            }
+
+            const dimensions = viewBox.trim().split(/[\s,]+/).map(Number);
+            const width = dimensions[2];
+            const height = dimensions[3];
+
+            if (
+                !Number.isFinite(width) ||
+                !Number.isFinite(height) ||
+                width <= 0 ||
+                height <= 0
+            ) {
+                throw new Error("The Gantt chart has invalid dimensions.");
+            }
+
+            const image = await this.svgToPng(svg, width, height);
+
+            const pdf = new jsPDF({
+                orientation: width > height ? "landscape" : "portrait",
+                unit: "pt",
+                format: [width, height],
+                compress: true
+            });
+
+            pdf.addImage(image, "PNG", 0, 0, width, height);
+
+            await this.createOutputFolder();
+
+            await this.app.vault.adapter.writeBinary(
+                this.settings.outputPdfPath,
+                pdf.output("arraybuffer")
+            );
+
+            this.lastSvg = svgMarkup;
+
+            new Notice(`Gantt PDF exported to ${this.settings.outputPdfPath}`);
+        } catch (error) {
+            const message = error instanceof Error
+                ? error.message
+                : String(error);
+
+            console.error("MermaidGantt2PDF:", error);
+            new Notice(`PDF export failed: ${message}`, 10000);
+        } finally {
+            this.exporting = false;
+        }
+    }
+}
+
+class MermaidGanttSettingTab extends PluginSettingTab {
+    plugin: MermaidGantt2PDF;
+
+    constructor(app: App, plugin: MermaidGantt2PDF) {
+        super(app, plugin);
+        this.plugin = plugin;
+    }
+
+    display() {
+        const { containerEl } = this;
+
+        containerEl.empty();
+
+        containerEl.createEl("h2", {
+            text: "MermaidGantt2PDF"
+        });
+
+        new Setting(containerEl)
+            .setName("Gantt chart location")
+            .setDesc("Path to the Markdown note containing your DataviewJS Gantt chart.")
+            .addText(text => {
+                text
+                    .setPlaceholder(DEFAULT_SETTINGS.ganttFilePath)
+                    .setValue(this.plugin.settings.ganttFilePath)
+                    .onChange(async value => {
+                        this.plugin.settings.ganttFilePath = value
+                            .trim()
+                            .replace(/\\/g, "/")
+                            .replace(/^\/+/, "");
+
+                        await this.plugin.saveSettings();
+                    });
+            });
+
+        new Setting(containerEl)
+            .setName("PDF output location")
+            .setDesc("Path where the generated PDF will be saved.")
+            .addText(text => {
+                text
+                    .setPlaceholder(DEFAULT_SETTINGS.outputPdfPath)
+                    .setValue(this.plugin.settings.outputPdfPath)
+                    .onChange(async value => {
+                        this.plugin.settings.outputPdfPath = value
+                            .trim()
+                            .replace(/\\/g, "/")
+                            .replace(/^\/+/, "");
+
+                        await this.plugin.saveSettings();
+                    });
+            });
+    }
+}

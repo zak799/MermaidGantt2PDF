@@ -1,0 +1,9 @@
+{
+  "id": "MermaidGantt2PDF",
+  "name": "Mermaid GANTT to PDF tool",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Automatically exports mermaid gantt charts to PDF when detected changes are made.",
+  "author": "Zak799",
+  "isDesktopOnly": true
+}
