@@ -1,0 +1,15 @@
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "*"
+
+jobs:
+  release:
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: obsidianmd/obsidian-workflows/.github/workflows/release.yml@v1
