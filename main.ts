@@ -437,10 +437,6 @@ class MermaidGanttSettingTab extends PluginSettingTab {
         containerEl.empty();
 
         new Setting(containerEl)
-            .setName("Export options")
-            .setHeading();
-
-        new Setting(containerEl)
             .setName("Gantt chart location")
             .setDesc("Path to the Markdown file containing your DataviewJS Gantt chart.")
             .addText(text => {
