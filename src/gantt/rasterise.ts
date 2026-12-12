@@ -52,16 +52,14 @@ export async function rasterizeSvg(
             `0 0 ${dimensions.width} ${dimensions.height}`
     );
 
-    const background = document.createElementNS(
-        "http://www.w3.org/2000/svg",
-        "rect"
-    );
-
-    background.setAttribute("width", "100%");
-    background.setAttribute("height", "100%");
-    background.setAttribute("fill", "var(--_bg)");
-
-    copy.insertBefore(background, copy.firstChild);
+    copy.createSvg("rect", {
+        attr: {
+            width: "100%",
+            height: "100%",
+            fill: "var(--_bg)"
+        },
+        prepend: true
+    });
 
     const blob = new Blob(
         [new XMLSerializer().serializeToString(copy)],
@@ -87,7 +85,8 @@ export async function rasterizeSvg(
             MAX_RASTER_DIMENSION / dimensions.height
         );
 
-        const canvas = document.createElement("canvas");
+        const canvas = svg.ownerDocument.body.createEl("canvas");
+        canvas.style.display = "none";
         canvas.width = Math.ceil(dimensions.width * scale);
         canvas.height = Math.ceil(dimensions.height * scale);
 
@@ -122,6 +121,7 @@ export async function rasterizeSvg(
         } finally {
             canvas.width = 0;
             canvas.height = 0;
+            canvas.remove();
         }
     } finally {
         URL.revokeObjectURL(url);

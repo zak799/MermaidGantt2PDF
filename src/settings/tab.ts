@@ -1,4 +1,3 @@
-
 import {
     App,
     DropdownComponent,
@@ -15,6 +14,88 @@ export class MermaidGanttSettingTab extends PluginSettingTab {
     constructor(app: App, plugin: MermaidGantt2PDF) {
         super(app, plugin);
         this.plugin = plugin;
+    }
+
+    getControlValue(key: string): unknown {
+        switch (key) {
+            case "ganttFilePath":
+                return this.plugin.settings.ganttFilePath;
+            case "outputPdfPath":
+                return this.plugin.settings.outputPdfPath;
+            case "chartSelection":
+                return this.plugin.settings.chartSelection;
+            default:
+                return undefined;
+        }
+    }
+
+    async setControlValue(key: string, value: unknown): Promise<void> {
+        switch (key) {
+            case "ganttFilePath":
+                if (typeof value !== "string") {
+                    return;
+                }
+
+                this.plugin.settings.ganttFilePath = normalizeVaultPath(value);
+                break;
+
+            case "outputPdfPath":
+                if (typeof value !== "string") {
+                    return;
+                }
+
+                this.plugin.settings.outputPdfPath = normalizeVaultPath(value);
+                break;
+
+            case "chartSelection":
+                if (!isChartSelection(value)) {
+                    return;
+                }
+
+                this.plugin.settings.chartSelection = value;
+                break;
+
+            default:
+                return;
+        }
+
+        await this.plugin.saveSettings();
+    }
+
+    getSettingDefinitions() {
+        return [
+            {
+                name: "Gantt chart location",
+                desc: "Path to the Markdown note containing your rendered Mermaid Gantt chart or charts.",
+                control: {
+                    type: "text" as const,
+                    key: "ganttFilePath",
+                    placeholder: DEFAULT_SETTINGS.ganttFilePath
+                }
+            },
+            {
+                name: "PDF output location",
+                desc: "Vault path where the generated PDF will be saved.",
+                control: {
+                    type: "text" as const,
+                    key: "outputPdfPath",
+                    placeholder: DEFAULT_SETTINGS.outputPdfPath
+                }
+            },
+            {
+                name: "Gantt chart selection",
+                desc: "Choose whether the PDF contains every detected Gantt chart or only the first one.",
+                control: {
+                    type: "dropdown" as const,
+                    key: "chartSelection",
+                    defaultValue: DEFAULT_SETTINGS.chartSelection,
+                    options: {
+                        all: "All charts",
+                        first: "First chart only"
+                    }
+                }
+            }
+        ];
     }
 
     display(): void {

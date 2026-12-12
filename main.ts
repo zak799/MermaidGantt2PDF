@@ -1,3 +1,4 @@
+
 import { Plugin, TFile, Notice } from "obsidian";
 import type { PluginSettings } from "./src/types";
 import { exportGanttCharts } from "./src/service/export";
@@ -24,7 +25,6 @@ export default class MermaidGantt2PDF extends Plugin {
             id: "export-mermaid-gantt-pdf",
             name: "Export Mermaid Gantt to PDF",
             callback: async () => {
-                console.log("MermaidGantt2PDF: Command invoked");
                 new Notice("Gantt PDF export started");
                 await this.exportCharts(true);
             }
@@ -90,15 +90,11 @@ export default class MermaidGantt2PDF extends Plugin {
     }
 
     private async exportCharts(manual: boolean): Promise<void> {
-        console.log("MermaidGantt2PDF: exportCharts entered");
-
         if (this.disposed) {
-            console.log("MermaidGantt2PDF: Plugin disposed");
             return;
         }
 
         if (this.exporting) {
-            console.log("MermaidGantt2PDF: Export already running");
             this.exportRequested = true;
             return;
         }
@@ -110,8 +106,6 @@ export default class MermaidGantt2PDF extends Plugin {
             this.disposed || operationVersion !== this.operationVersion;
 
         try {
-            console.log("MermaidGantt2PDF: Export settings", this.settings);
-
             const result = await exportGanttCharts(
                 this.app,
                 this.settings,
@@ -119,16 +113,11 @@ export default class MermaidGantt2PDF extends Plugin {
                 this.lastExportSignature
             );
 
-            console.log("MermaidGantt2PDF: Export result", result);
-
             if (isCancelled()) {
-                console.log("MermaidGantt2PDF: Export cancelled");
                 return;
             }
 
             if (!result) {
-                console.log("MermaidGantt2PDF: No charts returned");
-
                 if (manual) {
                     new Notice("No rendered Gantt charts found.");
                 }
@@ -150,8 +139,6 @@ export default class MermaidGantt2PDF extends Plugin {
                 `Exported ${result.chartCount} Gantt chart${result.chartCount === 1 ? "" : "s"} to ${result.outputPath}`
             );
         } catch (error: unknown) {
-            console.error("MermaidGantt2PDF: Export failed", error);
-
             const message = error instanceof Error
                 ? error.message
                 : String(error);
