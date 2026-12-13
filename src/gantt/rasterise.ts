@@ -86,7 +86,7 @@ export async function rasterizeSvg(
         );
 
         const canvas = svg.ownerDocument.body.createEl("canvas");
-        canvas.style.display = "none";
+        canvas.setCssStyles({ display: "none" });
         canvas.width = Math.ceil(dimensions.width * scale);
         canvas.height = Math.ceil(dimensions.height * scale);
 
